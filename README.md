@@ -1,176 +1,148 @@
-# Test Location — процедурная 2D-локация для Godot 4.3+ (Android)
+# Test Location — готический платформер для Godot 4.3+ (Android)
 
-![Пример рендера 1920×1080](docs/preview.png)
+![Кадр из игры](docs/preview.png)
 
-Минимальный рабочий проект: тёмный готический зал в фиолетово-пурпурной гамме. Вся графика процедурная — GLSL-шейдеры Godot (`canvas_item`) и GDScript. Внешних текстур, шрифтов, звуков и моделей нет. `docs/preview.png` — только иллюстрация для документации, в экспорт APK она не попадает.
+Длинный уровень в стиле классических платформеров, собранный на основе исходной готической локации. Принцесса бежит вправо, собирает монеты, прыгает на врагов сверху, перепрыгивает шипы и пропасти, ездит на движущихся платформах и доходит до фиолетовых врат.
 
 - Разрешение: 1920×1080 (ландшафт), `stretch/mode="canvas_items"`, `stretch/aspect="expand"`.
-- Рендер: `gl_compatibility` (OpenGL ES 3.0) для desktop, mobile и web.
-- Ориентация Android: `sensor_landscape`.
-- Тач и мышь: свободный тап/клик меняет seed; кнопки `SEED +` и `PAUSE` работают независимо.
+- Рендер: `gl_compatibility` (OpenGL ES 3.0).
+- Длина уровня: 13 800 px (около 7 экранов), 9 участков.
+- Содержимое: 144 монеты, 21 враг (17 наземных и 4 летающих), 8 полос шипов, 20 платформ, 3 движущиеся платформы, 8 чекпоинтов (старт + 7), финишные врата.
+- В рантайме шейдеры не выполняются: фон — одна запечённая текстура, вся игровая графика рисуется через `_draw()` в GDScript.
+
+## Запечённый фон
+
+Исходная сцена `scenes/TestLocation.tscn` с шейдерами стены, розы, знамени, пола и бра осталась в проекте только как исходник для запекания. В игре она не загружается.
+
+- `tools/bake_background.gd` один раз рендерит фон без `UI` и искр в `assets/background/baked_hall.png` (1920×1080, около 1,2 МБ).
+- В игре используется один PNG (`preload`), без шейдеров и без `SubViewport`. Плитка повторяется зеркалированием: [A][зеркало A], поэтому швов нет, а текстура в памяти одна (около 8 МБ RGBA).
+- Фон движется с параллаксом 0.32. При нестандартном соотношении сторон текстура масштабируется по высоте.
+
+Перепечь фон после изменения исходной сцены или шейдеров (нужен реальный рендерер, не `--headless`):
+
+```bash
+godot --path . --rendering-driver opengl3 --script res://tools/bake_background.gd
+```
+
+`docs/preview.png` — только иллюстрация для документации; `docs/.gdignore` исключает папку из импорта и экспорта.
+
+## Управление
+
+| Действие | Клавиатура | На телефоне |
+| --- | --- | --- |
+| Бег влево/вправо | `A` / `D` или стрелки ← → | Круглые кнопки слева внизу |
+| Прыжок | `Пробел`, `W`, стрелка ↑ | Круглая кнопка со стрелкой вверх справа внизу |
+| Начать заново после победы или поражения | `Enter`, `R`, `Пробел` | Касание экрана |
+| Продлить прыжок | Держать кнопку прыжка | Держать кнопку прыжка |
+
+Как играть:
+
+- Принцесса автоматически собирает монеты при касании.
+- Врага можно победить только прыжком сверху: отскок вверх, враг исчезает. Касание сбоку отнимает сердце и отбрасывает назад.
+- Шипы и падение в пропасть отнимают сердце и возвращают к последнему чекпоинту. Собранные монеты и побеждённые враги сохраняются.
+- Чекпоинты — чаши с фиолетовым пламенем; активная чаша ярче. При старте 3 сердца. Когда сердца кончаются — экран «ИГРА ОКОНЧЕНА».
+- Финиш — светящиеся врата в конце уровня. После победы показывается статистика: монеты, враги, время.
+- На телефоне управление работает с несколькими касаниями одновременно (например, бег + прыжок). `emulate_mouse_from_touch` отключён, события касаний обрабатываются напрямую; кнопки работают и от мыши на компьютере.
 
 ## Дерево проекта
 
 ```text
 .
-├── .github/
-│   └── workflows/
-│       └── android.yml
+├── .github/workflows/android.yml
 ├── .gitignore
 ├── README.md
+├── assets/background/baked_hall.png   # запечённый фон 1920×1080
 ├── docs/
 │   ├── .gdignore
 │   └── preview.png
 ├── export_presets.cfg
 ├── project.godot
 ├── scenes/
-│   └── TestLocation.tscn
+│   ├── Platformer.tscn                 # главная сцена игры
+│   └── TestLocation.tscn               # исходник фона для запекания
 ├── scripts/
-│   ├── sconce_bracket.gd
-│   └── test_location.gd
-└── shaders/
-    ├── banner.gdshader
-    ├── flame.gdshader
-    ├── floor_carpet.gdshader
-    ├── rose_window.gdshader
-    ├── sconce_glow.gdshader
-    └── wall_bricks.gdshader
+│   ├── platformer.gd                   # правила, камера, отрисовка мира
+│   ├── level_data.gd                   # разметка уровня
+│   ├── princess.gd                     # физика и отрисовка принцессы
+│   ├── touch_controls.gd               # экранные кнопки
+│   ├── hud.gd                          # HUD и экраны победы/поражения
+│   ├── baked_background.gd             # параллакс запечённого фона
+│   ├── sconce_bracket.gd               # кронштейн для исходника фона
+│   └── test_location.gd                # скрипт исходника фона
+├── shaders/                            # шейдеры исходника фона (в игре не грузятся)
+│   ├── banner.gdshader
+│   ├── flame.gdshader
+│   ├── floor_carpet.gdshader
+│   ├── rose_window.gdshader
+│   ├── sconce_glow.gdshader
+│   └── wall_bricks.gdshader
+└── tools/bake_background.gd
 ```
 
-`shaders/sconce_glow.gdshader` — радиальное свечение узла `Sconce/Glow`. `scripts/sconce_bracket.gd` рисует кронштейн с двумя чашами процедурно в `_draw()` (Polygon2D/Line2D-примитивы, без текстур).
+## Как устроен уровень
 
-## Структура сцены `scenes/TestLocation.tscn`
+- `scripts/level_data.gd` хранит все данные уровня в одном месте: отрезки земли, платформы, движущиеся платформы, шипы, монеты, врагов и чекпоинты. Геометрия и монеты задаются числами, враги — список словарей.
+- `scripts/platformer.gd` создаёт коллизии (`StaticBody2D` для земли и платформ, `AnimatableBody2D` для движущихся платформ), обновляет движущиеся платформы и врагов, проверяет столкновения, чекпоинты, финиш и рисует мир одним `_draw()`.
+- Платформы односторонние: сквозь них можно прыгать снизу и стоять сверху. Движущиеся платформы перевозят игрока.
+- `scripts/princess.gd` — `CharacterBody2D` с ускорением, трением, вариативным прыжком, coyote time (0.10 с) и буфером прыжка (0.12 с). Принцесса нарисована процедурно: платье, волосы, тиара, анимация бега и прыжка.
+- `scripts/hud.gd` показывает сердца, монеты, побеждённых врагов, время, полосу прогресса с чекпоинтами, подсказку и оверлеи.
+- Враги и монеты не являются физическими телами: столкновения проверяются по прямоугольникам, поэтому на телефоне нет лишних физических узлов.
 
-| Узел | Тип | Назначение |
-| --- | --- | --- |
-| `TestLocation` | `Node2D` | Корень, скрипт `scripts/test_location.gd` |
-| `Wall` | `ColorRect` | Фон на весь экран, `wall_bricks.gdshader` |
-| `Floor` | `ColorRect` | Нижние ~18% высоты, `floor_carpet.gdshader` |
-| `RoseWindow` | `ColorRect` | Круглая роза справа, `rose_window.gdshader` |
-| `Banner` | `Node2D` | Древко, финиалы и полотно `BannerCloth` с `banner.gdshader` |
-| `Sconce` | `Node2D` | `Glow` (radial-шейдер), `Bracket` (GDScript `_draw()`), `Flame1`, `Flame2` (`flame.gdshader`) |
-| `Embers` | `CPUParticles2D` | 64 искры, процедурная `GradientTexture2D`, аддитивный материал |
-| `UI` | `Control` | `DebugLabel`, `SeedButton`, `PauseButton` |
+## Баланс и правка
 
-## Запуск в редакторе
+Основные константы в `scripts/princess.gd`: `RUN_SPEED = 440`, `JUMP_VELOCITY = -1010`, `GRAVITY = 2400`, `STOMP_BOUNCE = 760`. Высота прыжка около 212 px, дальность бегового прыжка около 365 px.
 
-1. Откройте `project.godot` в Godot 4.3 или новее.
-2. Нажмите `F5` (главная сцена уже задана).
-3. Управление:
-   - клик/тап по свободному месту сцены или кнопка `SEED +` — следующий seed (1…99999, по кругу);
-   - кнопка `PAUSE` — пауза всех анимаций (шейдеры, свечение, пламя, знамя, искры); кнопка меняет текст на `RESUME`;
-   - в левом верхнем углу: `FPS`, текущий `SEED`, время анимации и метка `PAUSED`.
+Чтобы изменить уровень, правьте `scripts/level_data.gd`: добавляйте отрезки земли (пропуски между ними становятся пропастями), платформы, шипы, монеты, врагов и чекпоинты. Координата `GROUND_Y = 880`, ширина мира `LEVEL_WIDTH = 13800`, финиш `GOAL_X = 13480`.
 
-Пауза реализована без `SceneTree.paused`: скрипт перестаёт обновлять uniform `anim_time` у материалов и переводит `Embers` в `PROCESS_MODE_DISABLED`. FPS-метка при этом продолжает обновляться. На Android касание превращается в левый клик (`emulate_mouse_from_touch=true`), кнопки поглощают свои клики, поэтому seed не меняется дважды.
+## Сборка APK
 
-## Что крутить
+### GitHub Actions
 
-Все параметры шейдеров вынесены в `uniform` и продублированы в `@export`-переменных узла `TestLocation`. Меняйте их в инспекторе и перезапускайте сцену (`F5`). Служебные uniform `seed`, `light_pos`, `anim_time` и `aspect_ratio` скрипт вычисляет сам.
+`.github/workflows/android.yml` использует образ `barichello/godot-ci:4.3`; шаги выполняются в `bash`. Workflow запускается на `push`, `pull_request` и вручную (`workflow_dispatch`):
 
-| Группа в инспекторе | Ключевые параметры | Что меняют |
-| --- | --- | --- |
-| Seed & Animation | `initial_seed`, `randomize_seed_on_start`, `animation_speed`, `start_paused` | Стартовый seed, случайный seed, скорость общего времени, запуск на паузе |
-| Wall Bricks | `brick_scale`, `mortar_width`, `wall_base_color`, `wall_highlight_color`, `wall_deep_color`, `wall_mortar_color`, `wall_light_intensity`, `wall_light_color`, `vignette_strength` | Размер и швы блоков, палитра камня, яркость пятна от факела, виньетка |
-| Rose Window | `rose_petals` (12), `rose_glow_speed`, `rose_glow_strength`, `rose_glass_color_a/b/c`, `rose_frame_color`, `rose_frame_highlight`, `rose_halo_color`, `rose_glass_radius`, `rose_outer_radius` | Число лепестков, скорость и сила пульсации/блика, цвета витражей и рамы, радиусы |
-| Banner | `banner_sway_speed`, `banner_sway_strength`, `banner_notch_depth`, `banner_trim_width`, `banner_cloth_color`, `banner_cloth_shadow_color`, `banner_trim_color`, `banner_trim_shadow_color`, `banner_cross_color` | Скорость и амплитуда покачивания, глубина выреза, кант, цвета полотна, золота и креста |
-| Sconce & Flame | `flame_time_scale`, `flame_width`, `flame_height`, `flame_glow_amount`, `flame_color_core`, `flame_color_edge`, `sconce_glow_intensity`, `sconce_glow_radius`, `sconce_glow_inner_color`, `sconce_glow_outer_color` | Форма, скорость и цвета пламени, размер и яркость ореола |
-| Flicker (Torch, Glow, Floor) | `flicker_speed`, `flicker_amount` | Частота и сила мерцания света на стене, полу и ореоле |
-| Floor & Carpet | `floor_tile_scale`, `floor_perspective`, `floor_horizon`, `floor_dark_color`, `floor_light_color`, `floor_light_intensity`, `carpet_half_top`, `carpet_half_bottom`, `carpet_color`, `carpet_accent_color`, `carpet_shadow_color` | Перспектива и цвет плит, ширина дорожки, цвета ковра и орнамента |
-| Embers | `ember_amount` (64), `ember_lifetime`, `ember_speed_scale` | Количество, время жизни и скорость искр |
+1. получение кода и копирование шаблонов экспорта из `/root` в `$HOME` контейнера;
+2. установка `platforms;android-34` и `build-tools;34.0.0` через `sdkmanager`;
+3. генерация `build/debug.keystore` через `keytool`;
+4. импорт: `godot --headless --path . --editor --quit`;
+5. экспорт: `godot --headless --path . --install-android-build-template --export-debug "Android" build/test-location.apk`;
+6. вывод метаданных через `aapt` и загрузка артефакта `test-location-debug-apk`.
 
-Позиции элементов заданы константами в начале `scripts/test_location.gd` (`ROSE_BASE_POS`, `BANNER_BASE_POS`, `SCONCE_BASE_POS`, `EMBERS_BASE_POS`, `FLOOR_BASE_TOP`). Свет на стене и полу автоматически следует за центром `Sconce/Glow`, в том числе после сдвига на широких экранах.
+Скачать APK: репозиторий → **Actions** → **Build Android Debug APK** → выбрать запуск (или **Run workflow**) → артефакт **test-location-debug-apk** → распаковать ZIP → `test-location.apk` → установить через `adb install -r test-location.apk` или скопировать на телефон и разрешить установку из неизвестных источников. Подпись отладочная, для Google Play не подходит.
 
-Адаптивность: при соотношении сторон, отличном от 16:9, логический viewport расширяется (`expand`). Композиция 16:9 остаётся по центру, стена и пол заполняют весь экран, UI привязан к углам. Проверялись размеры 1920×1080, 2400×1080, 1440×1080, 1920×1200 и 1280×720.
+### Пресет `export_presets.cfg`
 
-## Производительность
+- Пресет `Android`, тип `Android`, APK; пакет `com.example.testlocation`, имя `Test Location`, версия `1.0.0` (code 1).
+- `gradle_build/use_gradle_build=true`, `min_sdk="24"`, `target_sdk="34"`, только `arm64-v8a`.
+- `keystore/debug="build/debug.keystore"`, пользователь `androiddebugkey`, пароль `android`.
+- `exclude_filter="build/*, android/*, docs/*"` — в APK не попадут сборки, шаблон Gradle и документация.
 
-- В шейдерах нет raymarching и динамических циклов; октавы шума фиксированы: стена — `fbm3` + два `fbm2` + value-noise, роза — `fbm2`, пол — `fbm2`, пламя — `fbm3` + `fbm2` + value-noise, знамя — только value-noise. Тяжёлые вычисления (стена, роза, пол) не зависят от `discard`.
-- Шейдеры с прозрачностью (`rose_window`, `banner`, `flame`, `sconce_glow`) делают early-out по альфе (`discard`), пламя отсекает пиксели выше и ниже своей зоны до шума.
-- Шейдеры рисуются на `ColorRect` в разрешении viewport, без `SubViewport` и постобработки. `msaa_2d=0`.
-- Искры — `CPUParticles2D`, 64 штуки, `fixed_fps=60`, без коллизий и освещения.
-- В `_process` обновляются только 7 uniform-значений `anim_time` и текст отладочной метки 10 раз в секунду. Материалы и массивы не пересоздаются.
-- В Godot Shading Language нет квалификаторов точности вида `mediump`/`lowp` для отдельных переменных, поэтому точность задаётся рендерером. Экономия достигнута перечисленными выше мерами.
+Gradle выбран потому, что `minSdk 24` в Godot 4.3 задаётся только при `use_gradle_build=true`.
 
-Цель — 60 FPS на среднем Android. На реальном устройстве FPS не измерялся; число FPS на `docs/preview.png` получено на программном рендерере Mesa llvmpipe и не показательно.
+### Локальная сборка (при необходимости)
 
-## APK через GitHub Actions
+Нужны Godot 4.3+ с Android export templates, JDK 17, Android SDK (`platform-tools`, `platforms;android-34`, `build-tools;34.0.0`) и `keytool`. NDK не требуется.
 
-Файл `.github/workflows/android.yml` использует образ `barichello/godot-ci:4.3` и запускается на `push`, `pull_request` и вручную (`workflow_dispatch`).
+```bash
+sdkmanager --licenses
+sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+mkdir -p build
+keytool -genkeypair -v \
+  -keystore build/debug.keystore -storetype JKS \
+  -storepass android -alias androiddebugkey -keypass android \
+  -keyalg RSA -keysize 2048 -validity 10000 \
+  -dname "CN=Android Debug,O=Android,C=US" -noprompt
+godot --headless --path . --editor --quit
+godot --headless --path . --install-android-build-template \
+  --export-debug "Android" build/test-location.apk
+adb install -r build/test-location.apk
+```
 
-Шаги workflow:
+Пути к JDK и Android SDK задаются в Godot: **Editor → Editor Settings → Export → Android**.
 
-1. `checkout`;
-2. копирование шаблонов экспорта и editor settings из `/root` в `$HOME` контейнера;
-3. установка `platforms;android-34` и `build-tools;34.0.0` через `sdkmanager` (старые пакеты в образе не подходят для Gradle 8.2/AGP 8.2);
-4. генерация `build/debug.keystore` через `keytool` (alias `androiddebugkey`, пароли `android`);
-5. импорт проекта: `godot --headless --path . --editor --quit`;
-6. экспорт: `godot --headless --path . --install-android-build-template --export-debug "Android" build/test-location.apk`;
-7. проверка метаданных через `aapt` и загрузка артефакта `test-location-debug-apk`.
+## Что проверено
 
-Как скачать APK:
-
-1. Откройте репозиторий → вкладка **Actions** → workflow **Build Android Debug APK**.
-2. Выберите запуск (или нажмите **Run workflow**).
-3. Внизу страницы запуска скачайте артефакт **test-location-debug-apk** (ZIP).
-4. Распакуйте архив — внутри `test-location.apk`.
-5. Установите на телефон: `adb install -r test-location.apk` или скопируйте файл на устройство и разрешите установку из неизвестных источников.
-
-APK подписан отладочным ключом и подходит только для тестирования, не для публикации в Google Play.
-
-## Пресет Android (`export_presets.cfg`)
-
-- Имя пресета: `Android`, тип: `Android`, формат: APK;
-- `package/unique_name="com.example.testlocation"`, имя приложения `Test Location`, версия `1.0.0` (code 1);
-- `gradle_build/use_gradle_build=true`, `gradle_build/min_sdk="24"`, `gradle_build/target_sdk="34"`;
-- архитектуры: только `arm64-v8a`;
-- `keystore/debug="build/debug.keystore"`, `keystore/debug_user="androiddebugkey"`, `keystore/debug_password="android"`;
-- `gradle_build/export_format=0` (APK).
-
-Gradle-сборка выбрана потому, что `minSdk 24` в Godot 4.3 можно задать только при `use_gradle_build=true`; готовый OpenGL-шаблон имеет `minSdk 21`. При первом экспорте Godot сам устанавливает шаблон сборки в `android/build` (папка в `.gitignore`) и запускает `gradlew`, который скачивает Gradle 8.2 и зависимости.
-
-## Локальная сборка APK
-
-Нужны: Godot 4.3+ с установленными Android export templates, JDK 17, Android SDK (`platform-tools`, `platforms;android-34`, `build-tools;34.0.0`) и `keytool` из JDK. NDK для этого проекта не требуется.
-
-1. Установите пакеты SDK (если их нет):
-
-   ```bash
-   sdkmanager --licenses
-   sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-   ```
-
-2. В Godot: **Editor → Editor Settings → Export → Android** укажите пути к Java SDK и Android SDK. Путь к debug keystore уже задан в пресете (`build/debug.keystore`), но пути JDK/SDK берутся из editor settings.
-
-3. Сгенерируйте отладочный ключ в корне проекта:
-
-   ```bash
-   mkdir -p build
-   keytool -genkeypair -v \
-     -keystore build/debug.keystore -storetype JKS \
-     -storepass android -alias androiddebugkey -keypass android \
-     -keyalg RSA -keysize 2048 -validity 10000 \
-     -dname "CN=Android Debug,O=Android,C=US" -noprompt
-   ```
-
-4. Импортируйте проект и соберите APK:
-
-   ```bash
-   godot --headless --path . --editor --quit
-   godot --headless --path . --install-android-build-template \
-     --export-debug "Android" build/test-location.apk
-   ```
-
-   В редакторе то же самое делается через **Project → Install Android Build Template…**, затем **Project → Export… → Android → Export Project**.
-
-5. Установите:
-
-   ```bash
-   adb install -r build/test-location.apk
-   ```
-
-## Проверка
-
-- Финальная проверка по критерию готовности: `godot --headless --path . --editor --quit` (Godot 4.3.stable) — код возврата 0, ошибок парсинга сцены, скриптов и шейдеров нет.
-- До ограничения на проверки успел выполнить: запуск сцены в GL Compatibility (Mesa llvmpipe) на 1920×1080, 2400×1080, 1440×1080, 1920×1200 и 1280×720; синтетические клики (свободный тап, `SEED +`, `PAUSE`/`RESUME`, смена seed на паузе); локальную Gradle-сборку APK. Локальный APK: package `com.example.testlocation`, `sdkVersion 24`, `targetSdkVersion 34`, `native-code: arm64-v8a`, подпись debug-сертификатом проверена `apksigner`.
-- После ограничения workflow в GitHub Actions не запускался, APK локально не пересобирался, дополнительные проверки не выполнялись.
-- Не проверялось: реальный запуск на Android-устройстве, реальный тачскрин и FPS на устройстве; запуск самого workflow в GitHub Actions.
+- Импорт в Godot 4.3.stable: `godot --headless --path . --editor --quit` — код 0, ошибок нет.
+- Запуск игры в GL Compatibility (Mesa llvmpipe) 1920×1080: кадры старта, середины, подъёмной платформы, врат и экрана победы получены без ошибок скриптов.
+- Headless-тест механики (14 проверок): прыжок, бег, сбор монет, посадка на одностороннюю платформу, прыжок на наземного врага, падение в пропасть, активация чекпоинта, возврат с шипов на чекпоинт, поражение и рестарт по `Enter`, перевозка игрока движущейся платформой, прыжок на летающего врага, победа и рестарт по `R`.
+- Ранее (до перехода на платформер) проверялась локальная Gradle-сборка Android-пресета: APK с `com.example.testlocation`, `sdkVersion 24`, `targetSdkVersion 34`, `arm64-v8a`.
+- Не проверялось: запуск на реальном Android-устройстве, реальный тачскрин и FPS на устройстве. После перехода на запечённый фон APK не пересобирался; текущий workflow запустится при следующем push.
