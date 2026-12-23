@@ -1,0 +1,18 @@
+# Godot 4 cache and generated files
+.godot/
+*.translation
+
+# Local build output
+build/
+android/
+*.apk
+*.aab
+*.pck
+
+# Local signing keys (CI generates an ephemeral debug keystore)
+*.keystore
+*.jks
+
+# OS/editor noise
+.DS_Store
+Thumbs.db

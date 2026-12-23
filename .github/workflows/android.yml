@@ -1,0 +1,89 @@
+name: Build Android Debug APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-debug:
+    name: Android debug APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    container:
+      image: barichello/godot-ci:4.3
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Godot templates and editor settings
+        run: |
+          set -euo pipefail
+          godot --version
+          # GitHub Actions container jobs use HOME=/github/home, while the image
+          # keeps templates and editor settings under /root. Copy them when needed.
+          if [ "${HOME}" != "/root" ]; then
+            mkdir -p "${HOME}/.local/share/godot/export_templates" "${HOME}/.config"
+            cp -a /root/.config/godot "${HOME}/.config/godot"
+            cp -a /root/.local/share/godot/export_templates/4.3.stable "${HOME}/.local/share/godot/export_templates/4.3.stable"
+          fi
+          test -f "${HOME}/.local/share/godot/export_templates/4.3.stable/android_source.zip"
+
+      - name: Install Android SDK packages for Gradle
+        run: |
+          set -euo pipefail
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "${SDKMANAGER}" ]; then
+            SDKMANAGER="${ANDROID_HOME}/cmdline-tools/cmdline-tools/bin/sdkmanager"
+          fi
+          yes | "${SDKMANAGER}" --licenses > /dev/null || true
+          "${SDKMANAGER}" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Generate debug keystore
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          rm -f build/debug.keystore
+          keytool -genkeypair -v \
+            -keystore build/debug.keystore \
+            -storetype JKS \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US" \
+            -noprompt
+
+      - name: Import project
+        run: |
+          set -euo pipefail
+          godot --headless --path . --editor --quit
+
+      - name: Export Android debug APK
+        run: |
+          set -euo pipefail
+          EXPORT_DIR="$(pwd)/build"
+          mkdir -p "${EXPORT_DIR}"
+          godot --headless --verbose --path . \
+            --install-android-build-template \
+            --export-debug "Android" "${EXPORT_DIR}/test-location.apk"
+          test -s "${EXPORT_DIR}/test-location.apk"
+
+      - name: Show APK metadata
+        run: |
+          set -euo pipefail
+          ls -lh build/test-location.apk
+          AAPT="${ANDROID_HOME}/build-tools/34.0.0/aapt"
+          "${AAPT}" dump badging build/test-location.apk | grep -E "^(package|sdkVersion|targetSdkVersion|native-code):"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-location-debug-apk
+          path: build/test-location.apk
+          if-no-files-found: error
+          retention-days: 14
